@@ -39,12 +39,15 @@ import com.cemcakmak.hydrotracker.presentation.onboarding.*
 import com.cemcakmak.hydrotracker.notifications.*
 import com.cemcakmak.hydrotracker.ui.theme.HydroTrackerTheme
 import com.cemcakmak.hydrotracker.health.HealthConnectManager
+import com.cemcakmak.hydrotracker.shortcuts.AppShortcutManager
+import com.cemcakmak.hydrotracker.shortcuts.ShortcutHandler
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class, ExperimentalTextApi::class)
 class MainActivity : ComponentActivity() {
     private lateinit var userRepository: UserRepository
     private lateinit var waterIntakeRepository: WaterIntakeRepository
     private lateinit var containerPresetRepository: ContainerPresetRepository
+    private lateinit var shortcutManager: AppShortcutManager
 
     // Modern permission launcher
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -119,15 +122,27 @@ class MainActivity : ComponentActivity() {
             applicationContext
         )
 
+        // Initialize app shortcut manager
+        shortcutManager = AppShortcutManager(applicationContext)
+
         // Seed default container presets if needed
         lifecycleScope.launch {
             containerPresetRepository.seedDefaultsIfNeeded()
+            
+            // Update shortcuts with initial presets
+            val presets = containerPresetRepository.getAllPresetsSync()
+            shortcutManager.updateShortcuts(presets)
         }
 
         // Create Health Connect permission launcher using the proper method from the manager
         healthConnectPermissionLauncher = HealthConnectManager.createPermissionRequestLauncher(this) { grantedPermissions ->
             // This callback will be called when user responds to permission request
             android.util.Log.d("MainActivity", "Health Connect permission result: $grantedPermissions")
+        }
+
+        // Handle shortcut intents
+        if (intent?.action == AppShortcutManager.ACTION_QUICK_ADD_WATER) {
+            ShortcutHandler.handleShortcutIntent(intent, userRepository, applicationContext)
         }
 
         setContent {
@@ -138,6 +153,16 @@ class MainActivity : ComponentActivity() {
                 notificationPermissionLauncher,
                 healthConnectPermissionLauncher
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        // Handle shortcuts when app is already running
+        intent?.let {
+            if (ShortcutHandler.isShortcutIntent(it)) {
+                ShortcutHandler.handleShortcutIntent(it, userRepository, applicationContext)
+            }
         }
     }
 
